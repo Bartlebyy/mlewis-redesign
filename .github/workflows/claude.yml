@@ -5,6 +5,9 @@
 # Auth: the CLAUDE_CODE_OAUTH_TOKEN repo secret, created with `claude setup-token`.
 # The repo is public, so only the accounts listed below can start a run.
 #
+# Usage limits: max 50 Claude runs per 24 hours (see "Check the daily limit"), Sonnet model,
+# 30 turns and 15 minutes per run.
+#
 # Jobs:
 #   claude           does the work, then closes older Claude PRs for the same issue.
 #   report-failure   if `claude` fails or times out, posts plain-English next steps. It doesn't
@@ -37,7 +40,7 @@ jobs:
       group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
@@ -45,11 +48,40 @@ jobs:
       id-token: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      # Usage guard: at most DAILY_LIMIT Claude runs in 24 hours, so a busy day (or a loop)
+      # can't use up Diego's Claude plan. Over the limit, post a note and skip the rest.
+      - name: Check the daily limit
+        id: cap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          DAILY_LIMIT: 50
+        run: |
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          ids=$(gh api "repos/$REPO/actions/workflows/claude.yml/runs?created=>=$since&per_page=100" \
+            --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id")
+          used=0
+          for id in $ids; do
+            c=$(gh api "repos/$REPO/actions/runs/$id/jobs" --jq '[.jobs[] | select(.name == "claude" and .conclusion != "skipped")] | length')
+            used=$((used + c))
+          done
+          echo "Claude runs in the last 24h: $used (limit $DAILY_LIMIT)"
+          if [ "$used" -ge "$DAILY_LIMIT" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            printf '%s\n' "⏸️ **Claude has done a lot of work today and is taking a break** so it doesn't run out. Your website was **not** changed." "" "Please try again **tomorrow** by adding a comment here that says **@claude please try again**." > body.md
+            gh api "repos/$REPO/issues/${NUMBER}/comments" -F body=@body.md
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.cap.outputs.ok == 'true'
+        uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - uses: anthropics/claude-code-action@v1
+      - if: steps.cap.outputs.ok == 'true'
+        uses: anthropics/claude-code-action@v1
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -57,14 +89,16 @@ jobs:
           branch_name_template: "{{prefix}}{{entityType}}-{{entityNumber}}-{{description}}"
           additional_permissions: |
             actions: read
+          # Sonnet is plenty for website edits and uses less of the plan than the default model.
           claude_args: |
-            --max-turns 60
+            --model claude-sonnet-5-5
+            --max-turns 30
             --allowedTools "Edit,Write,Read,Glob,Grep,WebFetch,Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(curl:*),Bash(convert:*),Bash(identify:*),Bash(cwebp:*),Bash(pdftotext:*),Bash(ls:*),Bash(mkdir:*),Bash(mv:*),Bash(cp:*)"
 
       # A follow-up on the issue (rather than on the PR) always gets a new branch and a new PR.
       # Keep only the newest open Claude PR for this issue and close the older ones.
       - name: Close superseded PRs for this issue
-        if: github.event_name == 'issues' || (github.event_name == 'issue_comment' && !github.event.issue.pull_request)
+        if: steps.cap.outputs.ok == 'true' && (github.event_name == 'issues' || (github.event_name == 'issue_comment' && !github.event.issue.pull_request))
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

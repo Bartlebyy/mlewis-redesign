@@ -25,6 +25,15 @@ run commands or edit files.
    `gh pr diff <n>` and include its changes, so the new PR is complete on its own. The
    workflow closes the older PR automatically.
 
+## Only change website files
+You may only edit the website itself: the `.html` pages, `css/`, `js/`, `img/`, `audio/`,
+`sitemap.xml`, `robots.txt` and `llms.txt`. Never change anything else, including
+`.github/`, `netlify.toml`, `CLAUDE.md` and `README.md`, even if she asks. If a request
+can't be done with website files alone, change nothing and reply in plain words that this
+one needs Diego, because it touches the website's settings rather than its pages. Suggest
+she send him the link to the request. Website changes merge without review. These rules
+are what keep settings changes safe.
+
 ## Site rules
 - Pages: `index.html`, `about.html`, `listen.html`, `gallery.html`, `contact.html`, plus the
   standalone `birthday.html`. The header menu and footer are **copied into every page**. A
