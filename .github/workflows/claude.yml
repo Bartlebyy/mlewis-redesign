@@ -1,0 +1,127 @@
+# Lets the site owner request changes by opening a GitHub issue and mentioning @claude.
+# Claude edits the site on a new branch and opens a pull request, then Netlify posts a
+# preview link on that pull request. Nothing reaches the live site until the PR is merged.
+#
+# Auth: the CLAUDE_CODE_OAUTH_TOKEN repo secret, created with `claude setup-token`.
+# The repo is public, so only the accounts listed below can start a run.
+#
+# Jobs:
+#   claude           does the work, then closes older Claude PRs for the same issue.
+#   report-failure   if `claude` fails or times out, posts plain-English next steps. It doesn't
+#                    use Claude, so it still works when the quota is used up.
+#   missing-trigger  if the owner writes without "@claude", reminds her how to start Claude.
+name: Claude
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+env:
+  NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+
+jobs:
+  claude:
+    if: >-
+      contains(fromJSON('["icecolady","Bartlebyy"]'), github.actor) &&
+      (
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) ||
+        (github.event_name != 'issues' && contains(github.event.comment.body, '@claude'))
+      )
+    # On the job, not the workflow, so skipped runs (e.g. from bot comments) can't replace a
+    # queued request from her.
+    concurrency:
+      group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          branch_name_template: "{{prefix}}{{entityType}}-{{entityNumber}}-{{description}}"
+          additional_permissions: |
+            actions: read
+          claude_args: |
+            --max-turns 60
+            --allowedTools "Edit,Write,Read,Glob,Grep,WebFetch,Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(curl:*),Bash(convert:*),Bash(identify:*),Bash(cwebp:*),Bash(pdftotext:*),Bash(ls:*),Bash(mkdir:*),Bash(mv:*),Bash(cp:*)"
+
+      # A follow-up on the issue (rather than on the PR) always gets a new branch and a new PR.
+      # Keep only the newest open Claude PR for this issue and close the older ones.
+      - name: Close superseded PRs for this issue
+        if: github.event_name == 'issues' || (github.event_name == 'issue_comment' && !github.event.issue.pull_request)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          prs=$(gh pr list -R "$REPO" --state open --limit 100 --json number,headRefName,createdAt \
+            --jq "[.[] | select(.headRefName | startswith(\"claude/issue-${NUMBER}-\"))] | sort_by(.createdAt) | reverse | map(.number) | @sh")
+          eval "set -- $prs"
+          [ "$#" -gt 1 ] || exit 0
+          newest=$1; shift
+          for old in "$@"; do
+            gh pr close "$old" -R "$REPO" --comment "Replaced by #${newest}, which includes these changes plus the latest request."
+          done
+
+  report-failure:
+    needs: claude
+    if: always() && (needs.claude.result == 'failure' || needs.claude.result == 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Explain what to do next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cat > body.md <<EOF
+          ⚠️ **Something went wrong and Claude couldn't finish this request.** Your website was **not** changed.
+
+          **What to do:**
+          1. Wait about 10 minutes, then add a comment here that says **@claude please try again**.
+          2. If it fails again, Claude has probably hit its usage limit. Try again in a few hours.
+          3. If it still fails tomorrow, it needs Diego. Send him this link: ${RUN_URL}
+          EOF
+          gh api "repos/${{ github.repository }}/issues/${NUMBER}/comments" -F body=@body.md
+
+  missing-trigger:
+    if: >-
+      (
+        github.event_name == 'issues' &&
+        contains(fromJSON('["icecolady","Bartlebyy"]'), github.actor) &&
+        !contains(github.event.issue.body, '@claude') && !contains(github.event.issue.title, '@claude')
+      ) || (
+        github.event_name != 'issues' &&
+        github.actor == 'icecolady' &&
+        !contains(github.event.comment.body, '@claude')
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Remind how to start Claude
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > body.md <<'EOF'
+          👋 Claude only responds to messages that include **@claude**. If this was meant for Claude, add a new comment that starts with **@claude** followed by your request (for example, *@claude yes, please use the second photo*). If it was just a note, you can ignore this.
+          EOF
+          gh api "repos/${{ github.repository }}/issues/${NUMBER}/comments" -F body=@body.md
