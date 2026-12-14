@@ -1,0 +1,18 @@
+# Who has to review what.
+#
+# Website content (pages, styles, scripts, images, audio, sitemap) needs no review: anyone
+# with write access can merge it themselves.
+#
+# Everything else (automation, Netlify config, CLAUDE.md, README) needs Diego's approval.
+# The last matching rule wins, so the lines with no owner override the * line.
+
+*                               @Bartlebyy
+*.html
+/css/
+/js/
+/img/
+/audio/
+/sitemap.xml
+/robots.txt
+/llms.txt
+/mike-lewis-book-transcript.md
