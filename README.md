@@ -180,3 +180,4 @@ they aren't lost, not attempted without that input:
 - First-person voice throughout body copy (was inconsistently mixed first/third person).
 - Fully responsive with a real mobile nav, visible keyboard focus states, and
   `prefers-reduced-motion` respected.
+(test)
