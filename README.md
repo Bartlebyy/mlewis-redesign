@@ -9,8 +9,11 @@ opens a pull request, and Netlify posts a **Deploy Preview** link on it. When th
 right, click **Merge pull request**, and the live site updates about a minute later.
 
 - Comment `@claude …` on the pull request to ask for adjustments.
-- Website changes (pages, styles, images, audio) need no review. Changes to settings and
-  automation (`.github/`, `netlify.toml`, `CLAUDE.md`, this README) need Diego's approval.
+- Website changes (pages, styles, images, audio) need no review. Claude only changes website
+  files. Settings and automation (`.github/`, `netlify.toml`, `CLAUDE.md`, this README) are
+  left to Diego, and Claude says so if a request needs them.
+- Claude runs on Diego's Claude plan, with a cap of 50 runs a day and the Sonnet model. Over
+  the cap, Claude posts a ⏸️ note: try again tomorrow.
 - A 👋 reply means the message was missing `@claude`. A ⚠️ reply means the run failed and the
   site wasn't changed: wait 10 minutes and comment `@claude please try again`.
 - Rules for Claude live in `CLAUDE.md`.
