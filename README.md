@@ -1,5 +1,21 @@
 # CalicoMusic redesign — deploy &amp; finish checklist
 
+## Making changes: ask Claude through GitHub
+
+To change anything on the site, open a **Website change** issue at
+https://github.com/Bartlebyy/mlewis-redesign/issues/new/choose. Write the request in plain
+English, keep `@claude` at the top, and drag in any photos or files. Claude makes the edit,
+opens a pull request, and Netlify posts a **Deploy Preview** link on it. When the preview looks
+right, click **Merge pull request**, and the live site updates about a minute later.
+
+- Comment `@claude …` on the pull request to ask for adjustments.
+- Website changes (pages, styles, images, audio) need no review. Changes to settings and
+  automation (`.github/`, `netlify.toml`, `CLAUDE.md`, this README) need Diego's approval.
+- A 👋 reply means the message was missing `@claude`. A ⚠️ reply means the run failed and the
+  site wasn't changed: wait 10 minutes and comment `@claude please try again`.
+- Rules for Claude live in `CLAUDE.md`.
+
+
 ## Deploy to Netlify (static site, no build step)
 1. Create a free GitHub repo and push this whole folder to it (or drag-and-drop the folder
    directly into the Netlify dashboard at app.netlify.com — no Git required for a first pass).
